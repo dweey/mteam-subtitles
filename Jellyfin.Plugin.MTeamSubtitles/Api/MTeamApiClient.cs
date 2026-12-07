@@ -48,18 +48,34 @@ public interface IMTeamApiClient
 /// </summary>
 public sealed class MTeamApiClient : IMTeamApiClient
 {
+    public const string HttpClientName = "MTeamSubtitles";
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
     };
 
-    private readonly HttpClient _httpClient;
+    private readonly IHttpClientFactory? _httpClientFactory;
+    private readonly HttpClient? _directHttpClient;
     private readonly ILogger<MTeamApiClient> _logger;
 
-    public MTeamApiClient(HttpClient httpClient, ILogger<MTeamApiClient> logger)
+    public MTeamApiClient(IHttpClientFactory httpClientFactory, ILogger<MTeamApiClient> logger)
     {
-        _httpClient = httpClient;
+        _httpClientFactory = httpClientFactory;
         _logger = logger;
+    }
+
+    internal MTeamApiClient(HttpClient httpClient, ILogger<MTeamApiClient> logger)
+    {
+        _directHttpClient = httpClient;
+        _logger = logger;
+    }
+
+    private HttpClient GetHttpClient()
+    {
+        return _httpClientFactory is not null
+            ? _httpClientFactory.CreateClient(HttpClientName)
+            : _directHttpClient!;
     }
 
     public async Task<IReadOnlyList<MTeamSubtitleItem>> SearchSubtitlesAsync(
@@ -88,7 +104,7 @@ public sealed class MTeamApiClient : IMTeamApiClient
         ApplyHeaders(request, apiKey, userAgent);
 
         using var cts = CreateTimeoutCts(timeoutSeconds, cancellationToken);
-        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+        using var response = await GetHttpClient().SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
 
         var payload = await response.Content.ReadFromJsonAsync<MTeamApiResponse<MTeamPaginatedData<MTeamSubtitleItem>>>(JsonOptions, cts.Token).ConfigureAwait(false);
@@ -127,7 +143,7 @@ public sealed class MTeamApiClient : IMTeamApiClient
         ApplyHeaders(request, apiKey, userAgent);
 
         using var cts = CreateTimeoutCts(timeoutSeconds, cancellationToken);
-        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+        using var response = await GetHttpClient().SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
 
         var payload = await response.Content.ReadFromJsonAsync<MTeamApiResponse<string>>(JsonOptions, cts.Token).ConfigureAwait(false);
@@ -155,7 +171,7 @@ public sealed class MTeamApiClient : IMTeamApiClient
         ApplyHeaders(request, apiKey: null, userAgent: userAgent);
 
         using var cts = CreateTimeoutCts(timeoutSeconds, cancellationToken);
-        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+        using var response = await GetHttpClient().SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
 
         var content = await response.Content.ReadAsByteArrayAsync(cts.Token).ConfigureAwait(false);
