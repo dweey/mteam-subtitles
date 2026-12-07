@@ -1,0 +1,146 @@
+name: Release Plugin & Update Repository Manifest
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 1.0.0.0)'
+        required: true
+        default: '1.0.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine Version
+        id: ver
+        shell: bash
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            RAW_VER="${{ github.event.inputs.version }}"
+            TAG="v${RAW_VER#v}"
+          else
+            RAW_VER="${GITHUB_REF_NAME#v}"
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          # Normalize to 4-part version (e.g. 0.0.1 -> 0.0.1.0)
+          IFS='.' read -ra PARTS <<< "$RAW_VER"
+          while [ "${#PARTS[@]}" -lt 4 ]; do
+            PARTS+=("0")
+          done
+          VERSION="${PARTS[0]}.${PARTS[1]}.${PARTS[2]}.${PARTS[3]}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Test
+        run: dotnet test --configuration Release
+
+      - name: Publish Plugin
+        run: |
+          dotnet publish Jellyfin.Plugin.MTeamSubtitles/Jellyfin.Plugin.MTeamSubtitles.csproj \
+            --configuration Release \
+            -p:AssemblyVersion=${{ steps.ver.outputs.version }} \
+            -p:FileVersion=${{ steps.ver.outputs.version }} \
+            --output publish_out
+
+      - name: Package ZIP & Compute MD5
+        id: pkg
+        shell: bash
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          ZIP_NAME="mteam-subtitles_${VERSION}.zip"
+          mkdir -p dist_pkg
+          cp publish_out/Jellyfin.Plugin.MTeamSubtitles.dll dist_pkg/
+
+          cat > dist_pkg/meta.json <<EOF
+          {
+            "guid": "a7f3c8e2-4b19-4d6e-9c2a-8f5e1d3b7a90",
+            "name": "M-Team Subtitles",
+            "description": "Search and download subtitles from M-Team directly inside Jellyfin.",
+            "overview": "M-Team subtitle provider for Jellyfin 12.x",
+            "owner": "${{ github.repository_owner }}",
+            "category": "Subtitles",
+            "version": "${VERSION}",
+            "targetAbi": "12.0.0.0",
+            "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "status": "Active"
+          }
+          EOF
+
+          (cd dist_pkg && zip -r "../${ZIP_NAME}" .)
+          CHECKSUM=$(md5sum "${ZIP_NAME}" | awk '{print $1}')
+          TIMESTAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+          echo "zip_name=${ZIP_NAME}" >> "$GITHUB_OUTPUT"
+          echo "checksum=${CHECKSUM}" >> "$GITHUB_OUTPUT"
+          echo "timestamp=${TIMESTAMP}" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: M-Team Subtitles ${{ steps.ver.outputs.version }}
+          files: ${{ steps.pkg.outputs.zip_name }}
+          generate_release_notes: true
+
+      - name: Update manifest.json
+        shell: bash
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          TAG="${{ steps.ver.outputs.tag }}"
+          ZIP_NAME="${{ steps.pkg.outputs.zip_name }}"
+          CHECKSUM="${{ steps.pkg.outputs.checksum }}"
+          TIMESTAMP="${{ steps.pkg.outputs.timestamp }}"
+          REPO="${{ github.repository }}"
+          OWNER="${{ github.repository_owner }}"
+          SOURCE_URL="https://github.com/${REPO}/releases/download/${TAG}/${ZIP_NAME}"
+
+          python3 - <<PY
+          import json
+          with open("manifest.json", "r", encoding="utf-8") as f:
+              manifest = json.load(f)
+
+          entry = manifest[0]
+          entry["owner"] = "${OWNER}"
+          versions = [v for v in entry.get("versions", []) if v.get("version") != "${VERSION}"]
+          versions.insert(0, {
+              "version": "${VERSION}",
+              "changelog": "Release ${VERSION}",
+              "targetAbi": "12.0.0.0",
+              "sourceUrl": "${SOURCE_URL}",
+              "checksum": "${CHECKSUM}",
+              "timestamp": "${TIMESTAMP}"
+          })
+          entry["versions"] = versions
+
+          with open("manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2, ensure_ascii=False)
+              f.write("\n")
+          PY
+
+      - name: Commit updated manifest.json
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout main || git checkout -b main
+          git add manifest.json
+          git diff --cached --quiet || git commit -m "chore: update manifest.json for v${{ steps.ver.outputs.version }}"
+          git push origin main

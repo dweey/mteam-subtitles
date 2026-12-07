@@ -1,0 +1,11 @@
+[
+  {
+    "guid": "a7f3c8e2-4b19-4d6e-9c2a-8f5e1d3b7a90",
+    "name": "M-Team Subtitles",
+    "description": "Search and download subtitles from M-Team directly inside Jellyfin.",
+    "overview": "M-Team subtitle provider for Jellyfin 12.x",
+    "owner": "dweey",
+    "category": "Subtitles",
+    "versions": []
+  }
+]

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>M-Team Subtitles</title>
+</head>
+<body>
+    <div id="MTeamSubtitlesConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+        <div data-role="content">
+            <div class="content-primary">
+                <form id="MTeamSubtitlesConfigForm">
+                    <div class="sectionTitleContainer flex align-items-center">
+                        <h2 class="sectionTitle">M-Team Subtitles</h2>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="ApiBaseUrl">API Base URL</label>
+                        <input id="ApiBaseUrl" name="ApiBaseUrl" type="text" is="emby-input" />
+                        <div class="fieldDescription">M-Team API endpoint, e.g. <code>https://api.m-team.cc/api</code> or <code>https://api.m-team.io/api</code>.</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="ApiKey">Access Token (x-api-key)</label>
+                        <input id="ApiKey" name="ApiKey" type="password" is="emby-input" />
+                        <div class="fieldDescription">Generate your token in M-Team Control Panel &rarr; Laboratory &rarr; Access Tokens.</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="PageSize">Max Results Per Search</label>
+                        <input id="PageSize" name="PageSize" type="number" min="1" max="100" is="emby-input" />
+                        <div class="fieldDescription">Number of subtitles fetched per search query (1&ndash;100, default: 20).</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="RequestTimeoutSeconds">Request Timeout (Seconds)</label>
+                        <input id="RequestTimeoutSeconds" name="RequestTimeoutSeconds" type="number" min="5" max="120" is="emby-input" />
+                        <div class="fieldDescription">HTTP timeout in seconds (5&ndash;120, default: 30).</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="UserAgent">User-Agent</label>
+                        <input id="UserAgent" name="UserAgent" type="text" is="emby-input" />
+                        <div class="fieldDescription">Browser-like User-Agent header sent to M-Team API.</div>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="IncludeOtherLanguage" name="IncludeOtherLanguage" type="checkbox" is="emby-checkbox" />
+                            <span>Include subtitles tagged as "Other" language</span>
+                        </label>
+                        <div class="fieldDescription">Some M-Team subtitles are uploaded with language set to Other (ID 18); keep enabled for broader matches.</div>
+                    </div>
+
+                    <div style="display:flex; gap:1em; align-items:center; margin-top:1.5em;">
+                        <button is="emby-button" type="submit" class="raised button-submit">
+                            <span>Save</span>
+                        </button>
+                        <button id="TestConnectionBtn" is="emby-button" type="button" class="raised">
+                            <span>Test Connection</span>
+                        </button>
+                    </div>
+
+                    <div id="TestConnectionStatus" style="margin-top:1em; font-weight:500;"></div>
+                </form>
+            </div>
+        </div>
+
+        <script type="text/javascript">
+            (function () {
+                var pluginId = "a7f3c8e2-4b19-4d6e-9c2a-8f5e1d3b7a90";
+
+                function loadConfig(page) {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        page.querySelector('#ApiBaseUrl').value = config.ApiBaseUrl || 'https://api.m-team.cc/api';
+                        page.querySelector('#ApiKey').value = config.ApiKey || '';
+                        page.querySelector('#PageSize').value = config.PageSize || 20;
+                        page.querySelector('#RequestTimeoutSeconds').value = config.RequestTimeoutSeconds || 30;
+                        page.querySelector('#UserAgent').value = config.UserAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+                        page.querySelector('#IncludeOtherLanguage').checked = config.IncludeOtherLanguage !== false;
+                        Dashboard.hideLoadingMsg();
+                    });
+                }
+
+                document.querySelector('#MTeamSubtitlesConfigPage').addEventListener('pageshow', function () {
+                    loadConfig(this);
+                });
+
+                document.querySelector('#MTeamSubtitlesConfigForm').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    var page = document.querySelector('#MTeamSubtitlesConfigPage');
+                    Dashboard.showLoadingMsg();
+
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        config.ApiBaseUrl = page.querySelector('#ApiBaseUrl').value.trim();
+                        config.ApiKey = page.querySelector('#ApiKey').value.trim();
+                        config.PageSize = parseInt(page.querySelector('#PageSize').value, 10) || 20;
+                        config.RequestTimeoutSeconds = parseInt(page.querySelector('#RequestTimeoutSeconds').value, 10) || 30;
+                        config.UserAgent = page.querySelector('#UserAgent').value.trim();
+                        config.IncludeOtherLanguage = page.querySelector('#IncludeOtherLanguage').checked;
+
+                        ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
+                            Dashboard.processPluginConfigurationUpdateResult(result);
+                        });
+                    });
+
+                    return false;
+                });
+
+                document.querySelector('#TestConnectionBtn').addEventListener('click', function () {
+                    var page = document.querySelector('#MTeamSubtitlesConfigPage');
+                    var statusEl = page.querySelector('#TestConnectionStatus');
+                    statusEl.textContent = 'Testing connection...';
+                    statusEl.style.color = '';
+
+                    var payload = {
+                        ApiBaseUrl: page.querySelector('#ApiBaseUrl').value.trim(),
+                        ApiKey: page.querySelector('#ApiKey').value.trim(),
+                        UserAgent: page.querySelector('#UserAgent').value.trim(),
+                        RequestTimeoutSeconds: parseInt(page.querySelector('#RequestTimeoutSeconds').value, 10) || 30
+                    };
+
+                    ApiClient.ajax({
+                        type: 'POST',
+                        url: ApiClient.getUrl('MTeamSubtitles/TestConnection'),
+                        data: JSON.stringify(payload),
+                        contentType: 'application/json',
+                        dataType: 'json'
+                    }).then(function (res) {
+                        statusEl.textContent = res.Message || (res.Success ? 'Connection succeeded.' : 'Connection failed.');
+                        statusEl.style.color = res.Success ? '#4caf50' : '#f44336';
+                    }).catch(function (err) {
+                        statusEl.textContent = 'Request failed: ' + (err && err.statusText ? err.statusText : 'Unknown error');
+                        statusEl.style.color = '#f44336';
+                    });
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>

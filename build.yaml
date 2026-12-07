@@ -1,0 +1,16 @@
+---
+name: "M-Team Subtitles"
+guid: "a7f3c8e2-4b19-4d6e-9c2a-8f5e1d3b7a90"
+version: "0.0.1.0"
+targetAbi: "12.0.0.0"
+framework: "net10.0"
+overview: "Search and download subtitles from M-Team."
+description: >
+  A Jellyfin subtitle provider plugin that integrates M-Team's subtitle search
+  and download API directly into Jellyfin's subtitle search and scheduled tasks.
+owner: "dweey"
+category: "Subtitles"
+artifacts:
+  - "Jellyfin.Plugin.MTeamSubtitles.dll"
+changelog: >
+  Initial release for Jellyfin 12.x (.NET 10).
