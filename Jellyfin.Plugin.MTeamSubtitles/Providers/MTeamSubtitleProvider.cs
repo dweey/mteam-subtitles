@@ -85,6 +85,12 @@ public sealed class MTeamSubtitleProvider : ISubtitleProvider, IHasOrder
             return [];
         }
 
+        var requestedLang = !string.IsNullOrWhiteSpace(request.TwoLetterISOLanguageName)
+            ? request.TwoLetterISOLanguageName
+            : request.Language;
+
+        var allowedLangIds = SubtitleLanguageMapper.ToMTeamLangIds(requestedLang, config.IncludeOtherLanguage);
+
         var foundById = new Dictionary<string, MTeamSubtitleItem>(StringComparer.Ordinal);
         foreach (var keyword in keywords)
         {
@@ -109,8 +115,12 @@ public sealed class MTeamSubtitleProvider : ISubtitleProvider, IHasOrder
                     }
                 }
 
-                // Stop once we already have enough candidates from the primary keyword.
-                if (foundById.Count >= config.PageSize)
+                // Stop immediately once we have at least one subtitle matching the requested language.
+                var hasMatchingSubtitle = foundById.Values.Any(item =>
+                    allowedLangIds.Count == 0
+                    || (item.Lang is not null && allowedLangIds.Contains(item.Lang.Trim())));
+
+                if (hasMatchingSubtitle)
                 {
                     break;
                 }
@@ -129,12 +139,6 @@ public sealed class MTeamSubtitleProvider : ISubtitleProvider, IHasOrder
         {
             return [];
         }
-
-        var requestedLang = !string.IsNullOrWhiteSpace(request.TwoLetterISOLanguageName)
-            ? request.TwoLetterISOLanguageName
-            : request.Language;
-
-        var allowedLangIds = SubtitleLanguageMapper.ToMTeamLangIds(requestedLang, config.IncludeOtherLanguage);
 
         var filtered = foundById.Values
             .Where(item => allowedLangIds.Count == 0 || (item.Lang is not null && allowedLangIds.Contains(item.Lang.Trim())))
@@ -255,7 +259,16 @@ public sealed class MTeamSubtitleProvider : ISubtitleProvider, IHasOrder
         }
         else
         {
-            AddExact(SubtitleTitleCleaner.CleanScrapedTitle(request.Name));
+            var scrapedTitle = SubtitleTitleCleaner.CleanScrapedTitle(request.Name);
+            AddExact(scrapedTitle);
+
+            // For hyphenated code identifiers (e.g. "SSNI-895"), do not fall back to long
+            // localized/original titles or suffixed filenames that won't match on M-Team.
+            if (SubtitleTitleCleaner.IsCodeIdentifier(scrapedTitle))
+            {
+                return keywords;
+            }
+
             AddCleanedCandidates(originalTitle);
         }
 

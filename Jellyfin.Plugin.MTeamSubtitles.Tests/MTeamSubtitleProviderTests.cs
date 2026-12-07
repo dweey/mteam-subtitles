@@ -161,6 +161,55 @@ public sealed class MTeamSubtitleProviderTests
     }
 
     [Fact]
+    public void BuildSearchKeywords_ForCodePrefixedMovie_OnlyReturnsCode()
+    {
+        var req = new SubtitleSearchRequest
+        {
+            ContentType = VideoContentType.Movie,
+            Name = "SSNI-895 中文标题示例",
+            MediaPath = "/data1/adult/SSNI-895/SSNI-895-U ltx.mp4"
+        };
+
+        var keywords = MTeamSubtitleProvider.BuildSearchKeywords(req, originalTitle: "夏はノーパンで過ごすタイトル");
+
+        var only = Assert.Single(keywords);
+        Assert.Equal("SSNI-895", only);
+    }
+
+    [Fact]
+    public async Task Search_StopsAfterFirstKeywordWhenLanguageMatchedSubtitleFound()
+    {
+        var handler = new FakeMTeamHttpMessageHandler();
+        using var httpClient = new HttpClient(handler);
+        var apiClient = new MTeamApiClient(httpClient, NullLogger<MTeamApiClient>.Instance);
+        var config = new PluginConfiguration
+        {
+            ApiBaseUrl = "https://api.m-team.cc/api",
+            ApiKey = "test-api-key",
+            PageSize = 20,
+            IncludeOtherLanguage = false
+        };
+
+        var provider = new MTeamSubtitleProvider(
+            apiClient,
+            NullLogger<MTeamSubtitleProvider>.Instance,
+            () => config);
+
+        var results = (await provider.Search(
+            new SubtitleSearchRequest
+            {
+                ContentType = VideoContentType.Movie,
+                Name = "黑客帝国",
+                MediaPath = "/data1/movie/The.Matrix.1999.1080p.mkv",
+                TwoLetterISOLanguageName = "zh"
+            },
+            CancellationToken.None)).ToList();
+
+        Assert.Single(results);
+        Assert.Equal(1, handler.SearchCallCount);
+    }
+
+    [Fact]
     public async Task SearchAndDownload_WithMockHttp_WorksEndToEnd()
     {
         var handler = new FakeMTeamHttpMessageHandler();
@@ -206,12 +255,15 @@ public sealed class MTeamSubtitleProviderTests
 
     private sealed class FakeMTeamHttpMessageHandler : HttpMessageHandler
     {
+        public int SearchCallCount { get; private set; }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri?.PathAndQuery ?? string.Empty;
 
             if (path.EndsWith("/subtitle/search", StringComparison.Ordinal))
             {
+                SearchCallCount++;
                 Assert.True(request.Headers.Contains("x-api-key"));
                 Assert.True(request.Headers.Contains("User-Agent"));
 

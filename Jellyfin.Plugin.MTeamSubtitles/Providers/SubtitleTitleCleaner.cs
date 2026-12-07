@@ -134,6 +134,14 @@ public static partial class SubtitleTitleCleaner
     }
 
     /// <summary>
+    /// Returns true if the cleaned value is a hyphenated code identifier (e.g. "SSNI-895", "START-559", "FC2-PPV-1234567").
+    /// </summary>
+    public static bool IsCodeIdentifier(string? value)
+    {
+        return !string.IsNullOrWhiteSpace(value) && CodePrefixRegex().IsMatch(value.Trim());
+    }
+
+    /// <summary>
     /// Returns true if an episode name is generic (e.g. "第 1 集", "Episode 1") and not useful as a standalone keyword.
     /// </summary>
     public static bool IsGenericEpisodeName(string? name)
