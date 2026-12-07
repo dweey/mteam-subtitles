@@ -111,6 +111,17 @@ public sealed class SubtitleTitleCleanerTests
     }
 
     [Theory]
+    [InlineData("阿凡达 水之道", "阿凡达")]
+    [InlineData("名侦探柯南 贝克街的亡灵", "名侦探柯南")]
+    [InlineData("冰雪奇缘 2", "冰雪奇缘")]
+    [InlineData("疯狂动物城 Zootopia", "疯狂动物城")]
+    [InlineData("The Matrix", "The Matrix")]
+    public void CleanScrapedTitle_TakesFirstSegmentBeforeSpaceForCjkTitles(string raw, string expected)
+    {
+        Assert.Equal(expected, SubtitleTitleCleaner.CleanScrapedTitle(raw));
+    }
+
+    [Theory]
     [InlineData("第 1 集", true)]
     [InlineData("第10集", true)]
     [InlineData("Episode 3", true)]

@@ -217,9 +217,10 @@ public sealed class MTeamSubtitleProvider : ISubtitleProvider, IHasOrder
         if (request.ContentType == VideoContentType.Episode)
         {
             var seriesCandidates = new List<string>();
-            foreach (var c in SubtitleTitleCleaner.ExtractSearchCandidates(request.SeriesName))
+            var scrapedSeries = SubtitleTitleCleaner.CleanScrapedTitle(request.SeriesName);
+            if (!string.IsNullOrWhiteSpace(scrapedSeries))
             {
-                seriesCandidates.Add(c);
+                seriesCandidates.Add(scrapedSeries);
             }
 
             foreach (var c in SubtitleTitleCleaner.ExtractSearchCandidates(originalTitle))
@@ -249,12 +250,12 @@ public sealed class MTeamSubtitleProvider : ISubtitleProvider, IHasOrder
 
             if (!SubtitleTitleCleaner.IsGenericEpisodeName(request.Name))
             {
-                AddCleanedCandidates(request.Name);
+                AddExact(SubtitleTitleCleaner.CleanScrapedTitle(request.Name));
             }
         }
         else
         {
-            AddCleanedCandidates(request.Name);
+            AddExact(SubtitleTitleCleaner.CleanScrapedTitle(request.Name));
             AddCleanedCandidates(originalTitle);
         }
 

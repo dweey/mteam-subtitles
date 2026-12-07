@@ -35,6 +35,10 @@ public static partial class SubtitleTitleCleaner
     [GeneratedRegex(@"^(?<cjk>[\p{IsCJKUnifiedIdeographs}\p{IsCJKCompatibilityIdeographs}\d\s：:·\-—《》！？!?]+?)\s+(?<latin>[A-Za-z][A-Za-z0-9\s':,\-!?&\.]+)$", RegexOptions.Compiled)]
     private static partial Regex BilingualCjkLatinRegex();
 
+    // Matches any CJK ideograph.
+    [GeneratedRegex(@"[\p{IsCJKUnifiedIdeographs}\p{IsCJKCompatibilityIdeographs}]", RegexOptions.Compiled)]
+    private static partial Regex CjkCharRegex();
+
     [GeneratedRegex(@"[\._]+", RegexOptions.Compiled)]
     private static partial Regex DotsAndUnderscoresRegex();
 
@@ -96,6 +100,28 @@ public static partial class SubtitleTitleCleaner
         }
 
         yield return cleaned;
+    }
+
+    /// <summary>
+    /// Cleans a scraped Jellyfin title: if the cleaned title contains CJK characters and is
+    /// separated by spaces, keeps only the first segment before the first space.
+    /// Pure English titles (e.g. "The Matrix") are kept intact so they are not truncated to "The".
+    /// </summary>
+    public static string CleanScrapedTitle(string? raw)
+    {
+        var cleaned = CleanTitle(raw);
+        if (string.IsNullOrWhiteSpace(cleaned))
+        {
+            return string.Empty;
+        }
+
+        var spaceIndex = cleaned.IndexOf(' ');
+        if (spaceIndex > 0 && CjkCharRegex().IsMatch(cleaned))
+        {
+            return cleaned[..spaceIndex].Trim();
+        }
+
+        return cleaned;
     }
 
     /// <summary>
