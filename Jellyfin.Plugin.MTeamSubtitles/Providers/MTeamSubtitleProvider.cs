@@ -1,6 +1,8 @@
 using System.Globalization;
 using Jellyfin.Plugin.MTeamSubtitles.Api;
 using Jellyfin.Plugin.MTeamSubtitles.Configuration;
+using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Subtitles;
 using MediaBrowser.Model.Providers;
@@ -14,22 +16,38 @@ namespace Jellyfin.Plugin.MTeamSubtitles.Providers;
 public sealed class MTeamSubtitleProvider : ISubtitleProvider, IHasOrder
 {
     private readonly IMTeamApiClient _apiClient;
+    private readonly ILibraryManager? _libraryManager;
     private readonly ILogger<MTeamSubtitleProvider> _logger;
     private readonly Func<PluginConfiguration?> _configurationProvider;
 
     public MTeamSubtitleProvider(
         IMTeamApiClient apiClient,
+        ILibraryManager libraryManager,
         ILogger<MTeamSubtitleProvider> logger)
-        : this(apiClient, logger, () => Plugin.Instance?.Configuration)
+        : this(apiClient, libraryManager, logger, () => Plugin.Instance?.Configuration)
     {
     }
 
     internal MTeamSubtitleProvider(
         IMTeamApiClient apiClient,
         ILogger<MTeamSubtitleProvider> logger,
+        Func<PluginConfiguration?> configurationProvider,
+        ILibraryManager? libraryManager = null)
+    {
+        _apiClient = apiClient;
+        _libraryManager = libraryManager;
+        _logger = logger;
+        _configurationProvider = configurationProvider;
+    }
+
+    private MTeamSubtitleProvider(
+        IMTeamApiClient apiClient,
+        ILibraryManager? libraryManager,
+        ILogger<MTeamSubtitleProvider> logger,
         Func<PluginConfiguration?> configurationProvider)
     {
         _apiClient = apiClient;
+        _libraryManager = libraryManager;
         _logger = logger;
         _configurationProvider = configurationProvider;
     }
@@ -59,7 +77,8 @@ public sealed class MTeamSubtitleProvider : ISubtitleProvider, IHasOrder
             return [];
         }
 
-        var keywords = BuildSearchKeywords(request);
+        var originalTitle = TryGetOriginalTitle(request);
+        var keywords = BuildSearchKeywords(request, originalTitle);
         if (keywords.Count == 0)
         {
             _logger.LogDebug("No searchable title or filename available in SubtitleSearchRequest.");
@@ -170,14 +189,15 @@ public sealed class MTeamSubtitleProvider : ISubtitleProvider, IHasOrder
     }
 
     /// <summary>
-    /// Builds ordered, deduplicated search keywords from a Jellyfin <see cref="SubtitleSearchRequest"/>.
+    /// Builds ordered, deduplicated search keywords from a Jellyfin <see cref="SubtitleSearchRequest"/>
+    /// and an optional scraped original title (e.g. English title for a localized Chinese library item).
     /// </summary>
-    internal static List<string> BuildSearchKeywords(SubtitleSearchRequest request)
+    internal static List<string> BuildSearchKeywords(SubtitleSearchRequest request, string? originalTitle = null)
     {
         var keywords = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        void Add(string? value)
+        void AddExact(string? value)
         {
             var trimmed = value?.Trim();
             if (!string.IsNullOrWhiteSpace(trimmed) && seen.Add(trimmed))
@@ -186,33 +206,89 @@ public sealed class MTeamSubtitleProvider : ISubtitleProvider, IHasOrder
             }
         }
 
-        if (request.ContentType == VideoContentType.Episode)
+        void AddCleanedCandidates(string? raw)
         {
-            var series = request.SeriesName?.Trim();
-            if (!string.IsNullOrWhiteSpace(series))
+            foreach (var candidate in SubtitleTitleCleaner.ExtractSearchCandidates(raw))
             {
-                if (request.ParentIndexNumber.HasValue && request.IndexNumber.HasValue)
-                {
-                    Add($"{series} S{request.ParentIndexNumber.Value:D2}E{request.IndexNumber.Value:D2}");
-                }
-                else if (request.ParentIndexNumber.HasValue)
-                {
-                    Add($"{series} S{request.ParentIndexNumber.Value:D2}");
-                }
-
-                Add(series);
+                AddExact(candidate);
             }
         }
 
-        Add(request.Name);
+        if (request.ContentType == VideoContentType.Episode)
+        {
+            var seriesCandidates = new List<string>();
+            foreach (var c in SubtitleTitleCleaner.ExtractSearchCandidates(request.SeriesName))
+            {
+                seriesCandidates.Add(c);
+            }
+
+            foreach (var c in SubtitleTitleCleaner.ExtractSearchCandidates(originalTitle))
+            {
+                if (!seriesCandidates.Contains(c, StringComparer.OrdinalIgnoreCase))
+                {
+                    seriesCandidates.Add(c);
+                }
+            }
+
+            foreach (var series in seriesCandidates)
+            {
+                if (request.ParentIndexNumber.HasValue && request.IndexNumber.HasValue)
+                {
+                    AddExact($"{series} S{request.ParentIndexNumber.Value:D2}E{request.IndexNumber.Value:D2}");
+                }
+                else if (request.ParentIndexNumber.HasValue)
+                {
+                    AddExact($"{series} S{request.ParentIndexNumber.Value:D2}");
+                }
+            }
+
+            foreach (var series in seriesCandidates)
+            {
+                AddExact(series);
+            }
+
+            if (!SubtitleTitleCleaner.IsGenericEpisodeName(request.Name))
+            {
+                AddCleanedCandidates(request.Name);
+            }
+        }
+        else
+        {
+            AddCleanedCandidates(request.Name);
+            AddCleanedCandidates(originalTitle);
+        }
 
         if (!string.IsNullOrWhiteSpace(request.MediaPath))
         {
             var fileStem = Path.GetFileNameWithoutExtension(request.MediaPath);
-            Add(fileStem);
+            AddCleanedCandidates(fileStem);
         }
 
         return keywords;
+    }
+
+    private string? TryGetOriginalTitle(SubtitleSearchRequest request)
+    {
+        if (_libraryManager is null || string.IsNullOrWhiteSpace(request.MediaPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            var item = _libraryManager.FindByPath(request.MediaPath, isFolder: false);
+            if (item is Episode episode)
+            {
+                return episode.Series?.OriginalTitle;
+            }
+
+            return item?.OriginalTitle;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not resolve OriginalTitle for {MediaPath}", request.MediaPath);
+            return null;
+        }
     }
 
     internal static string EncodeSubtitleId(string subtitleId, string? ext, string? threeLetterLang)

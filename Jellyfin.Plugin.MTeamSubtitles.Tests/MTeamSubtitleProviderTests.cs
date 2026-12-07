@@ -79,26 +79,70 @@ public sealed class SubtitleArchiveExtractorTests
     }
 }
 
+public sealed class SubtitleTitleCleanerTests
+{
+    [Theory]
+    [InlineData("冰雪奇缘.h265", "冰雪奇缘")]
+    [InlineData("剑雨 (2010) - 1080p", "剑雨")]
+    [InlineData("小丑 (2019) - 2160p", "小丑")]
+    [InlineData("2001太空漫游 (1968) - 1080p", "2001太空漫游")]
+    [InlineData("2046 (2004)", "2046")]
+    [InlineData("Robot.Dreams.2023.GBR.BluRay.1080p.10bit.DTS-HD.MA.5.1.x265-beAst", "Robot Dreams")]
+    [InlineData("Howl's.Moving.Castle.2004.BluRay.1080p.10bit.4Audio.DTS-HD.MA.5.1.x265-beAst", "Howl's Moving Castle")]
+    [InlineData("My.Neighbor.Totoro.1988.Repack.V2.CHN.BluRay.1080p.10bit.7Audio.DTS-HD.MA.2.0.x265-beAst", "My Neighbor Totoro")]
+    [InlineData("Ponyo.on.the.Cliff.by.the.Sea.2008.PROPER.BluRay.1080p.10bit.4Audio.DTS-HD.MA.6.1.x265-beAst", "Ponyo on the Cliff by the Sea")]
+    [InlineData("3体 - S01E01 - 第 1 集", "3体")]
+    [InlineData("幕府将军 - S01E10 - 第 10 集", "幕府将军")]
+    public void CleanTitle_StripsReleaseTagsAndPreservesLeadingYears(string raw, string expected)
+    {
+        Assert.Equal(expected, SubtitleTitleCleaner.CleanTitle(raw));
+    }
+
+    [Fact]
+    public void ExtractSearchCandidates_SplitsBilingualChineseAndEnglishTitles()
+    {
+        var zootopia = SubtitleTitleCleaner.ExtractSearchCandidates(
+            "疯狂动物城.Zootopia.2016.CHN.BluRay.1080p.x265.10bit.4Audio.MNHD-FRDS").ToList();
+        Assert.Equal(["疯狂动物城", "Zootopia"], zootopia);
+
+        var conan = SubtitleTitleCleaner.ExtractSearchCandidates(
+            "名侦探柯南.贝克街的亡灵.Detective.Conan.The.Phantom.of.Baker.Street.BD.2002.3Audio.MiniSD-TLF").ToList();
+        Assert.Equal(["名侦探柯南 贝克街的亡灵", "Detective Conan The Phantom of Baker Street"], conan);
+    }
+
+    [Theory]
+    [InlineData("第 1 集", true)]
+    [InlineData("第10集", true)]
+    [InlineData("Episode 3", true)]
+    [InlineData("Cat's in the Bag...", false)]
+    public void IsGenericEpisodeName_DetectsGenericLabels(string name, bool expected)
+    {
+        Assert.Equal(expected, SubtitleTitleCleaner.IsGenericEpisodeName(name));
+    }
+}
+
 public sealed class MTeamSubtitleProviderTests
 {
     [Fact]
-    public void BuildSearchKeywords_ForEpisode_IncludesSeriesSeasonEpisode()
+    public void BuildSearchKeywords_ForEpisode_IncludesSeriesSeasonEpisodeAndOriginalTitle()
     {
         var req = new SubtitleSearchRequest
         {
             ContentType = VideoContentType.Episode,
-            SeriesName = "Breaking Bad",
+            SeriesName = "幕府将军",
             ParentIndexNumber = 1,
             IndexNumber = 2,
-            Name = "Cat's in the Bag...",
-            MediaPath = "/tv/Breaking.Bad.S01E02.1080p.mkv"
+            Name = "第 2 集",
+            MediaPath = "/data1/tv_mp/幕府将军 (2024)/Season 1/幕府将军 - S01E02 - 第 2 集.mkv"
         };
 
-        var keywords = MTeamSubtitleProvider.BuildSearchKeywords(req);
+        var keywords = MTeamSubtitleProvider.BuildSearchKeywords(req, originalTitle: "Shōgun");
 
-        Assert.Equal("Breaking Bad S01E02", keywords[0]);
-        Assert.Contains("Breaking Bad", keywords);
-        Assert.Contains("Breaking.Bad.S01E02.1080p", keywords);
+        Assert.Equal("幕府将军 S01E02", keywords[0]);
+        Assert.Equal("Shōgun S01E02", keywords[1]);
+        Assert.Contains("幕府将军", keywords);
+        Assert.Contains("Shōgun", keywords);
+        Assert.DoesNotContain("第 2 集", keywords);
     }
 
     [Fact]
