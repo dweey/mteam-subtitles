@@ -35,9 +35,13 @@ public static partial class SubtitleTitleCleaner
     [GeneratedRegex(@"^(?<cjk>[\p{IsCJKUnifiedIdeographs}\p{IsCJKCompatibilityIdeographs}\d\s：:·\-—《》！？!?]+?)\s+(?<latin>[A-Za-z][A-Za-z0-9\s':,\-!?&\.]+)$", RegexOptions.Compiled)]
     private static partial Regex BilingualCjkLatinRegex();
 
-    // Matches any CJK ideograph.
-    [GeneratedRegex(@"[\p{IsCJKUnifiedIdeographs}\p{IsCJKCompatibilityIdeographs}]", RegexOptions.Compiled)]
+    // Matches any CJK ideograph or Japanese Kana.
+    [GeneratedRegex(@"[\p{IsCJKUnifiedIdeographs}\p{IsCJKCompatibilityIdeographs}\p{IsHiragana}\p{IsKatakana}]", RegexOptions.Compiled)]
     private static partial Regex CjkCharRegex();
+
+    // Matches leading alphanumeric code with hyphen (e.g. "START-559", "FC2-PPV-1234567").
+    [GeneratedRegex(@"^[A-Za-z0-9]+-[A-Za-z0-9\-]+$", RegexOptions.Compiled)]
+    private static partial Regex CodePrefixRegex();
 
     [GeneratedRegex(@"[\._]+", RegexOptions.Compiled)]
     private static partial Regex DotsAndUnderscoresRegex();
@@ -103,8 +107,9 @@ public static partial class SubtitleTitleCleaner
     }
 
     /// <summary>
-    /// Cleans a scraped Jellyfin title: if the cleaned title contains CJK characters and is
-    /// separated by spaces, keeps only the first segment before the first space.
+    /// Cleans a scraped Jellyfin title: if the cleaned title is separated by spaces and either
+    /// contains CJK/Kana characters or starts with a hyphenated code (e.g. "START-559 ..."),
+    /// keeps only the first segment before the first space.
     /// Pure English titles (e.g. "The Matrix") are kept intact so they are not truncated to "The".
     /// </summary>
     public static string CleanScrapedTitle(string? raw)
@@ -116,9 +121,13 @@ public static partial class SubtitleTitleCleaner
         }
 
         var spaceIndex = cleaned.IndexOf(' ');
-        if (spaceIndex > 0 && CjkCharRegex().IsMatch(cleaned))
+        if (spaceIndex > 0)
         {
-            return cleaned[..spaceIndex].Trim();
+            var firstSegment = cleaned[..spaceIndex].Trim();
+            if (CjkCharRegex().IsMatch(cleaned) || CodePrefixRegex().IsMatch(firstSegment))
+            {
+                return firstSegment;
+            }
         }
 
         return cleaned;
